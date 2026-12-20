@@ -1,0 +1,228 @@
+@import "tailwindcss";
+@import "@fontsource/dela-gothic-one/latin-400.css";
+@import "@fontsource/m-plus-rounded-1c/latin-400.css";
+@import "@fontsource/m-plus-rounded-1c/latin-500.css";
+@import "@fontsource/m-plus-rounded-1c/latin-700.css";
+@import "@fontsource/m-plus-rounded-1c/latin-800.css";
+
+/*
+  The look comes from the karaoke lyric screen: a field of saturated blue, heavy outlined
+  lettering, and a yellow fill that sweeps across the words as they're sung. That sweep
+  (the "wipe") is the one loud thing; everything else stays flat and quiet.
+*/
+@theme {
+  --font-display: "Dela Gothic One", "Arial Black", "Hiragino Kaku Gothic StdN", sans-serif;
+  --font-sans:
+    "M PLUS Rounded 1c", ui-rounded, "Hiragino Maru Gothic ProN", "Yu Gothic UI", system-ui,
+    sans-serif;
+
+  --color-booth: #10157a; /* the room: page background */
+  --color-screen: #2331e0; /* the lyric screen: raised surfaces */
+  --color-dusk: #0a0e52; /* wells, the video surround, text on yellow */
+  --color-haze: #c5cbff; /* secondary text on blue */
+  --color-wipe: #ffdd33; /* sung lyrics; the first mic */
+  --color-duet: #ff6fb5; /* the second mic */
+
+  /* A 1.25 scale from a 1rem body. */
+  --text-xs: 0.8rem;
+  --text-sm: 0.9rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.563rem;
+  --text-2xl: 1.953rem;
+  --text-3xl: 2.441rem;
+  --text-4xl: 3.052rem;
+  --text-5xl: 3.815rem;
+  --text-6xl: 4.768rem;
+}
+
+@layer base {
+  html {
+    background: var(--color-booth);
+    color: #fff;
+    font-family: var(--font-sans);
+    font-weight: 500;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-wipe);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background: var(--color-wipe);
+    color: var(--color-dusk);
+  }
+
+  button,
+  select,
+  input {
+    font: inherit;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* Lyric lettering: heavy display type with the dark outline karaoke subtitles carry. */
+.lyric {
+  font-family: var(--font-display);
+  font-weight: 400;
+  line-height: 1.12;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.16em var(--color-dusk);
+}
+
+/*
+  The wipe: two copies of the same words, white underneath and yellow on top, with the
+  yellow clipped from the right. --wipe runs 0 → 1.
+*/
+.wipe {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+/* Both copies grow outward by the same margin so the outline has room and isn't clipped. */
+.wipe > span {
+  display: block;
+  padding: 0.1em 0.14em;
+  margin: -0.1em -0.14em;
+}
+
+.wipe-truncate > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wipe > .wipe-fill {
+  position: absolute;
+  inset: 0;
+  color: var(--color-wipe);
+  pointer-events: none;
+  clip-path: inset(0 calc((1 - var(--wipe, 0)) * 100%) 0 0);
+  transition: clip-path 500ms linear;
+}
+
+.wipe-once > .wipe-fill {
+  transition: none;
+  animation: wipe-in var(--wipe-duration, 1.8s) linear var(--wipe-delay, 0s) both;
+}
+
+@keyframes wipe-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* The YouTube player: as large as fits at 16:9, centred in the space above the ticker. */
+.stage-player {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
+  background: #000;
+}
+
+.stage-player > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Faders: the sliders for volume and effects. --fill is set inline as a percentage. */
+.fader {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 2.75rem;
+  background: transparent;
+  touch-action: pan-y;
+}
+
+.fader::-webkit-slider-runnable-track {
+  height: 0.625rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--fader-color, var(--color-wipe)) var(--fill, 50%),
+    var(--color-dusk) var(--fill, 50%)
+  );
+}
+
+.fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-top: -0.5625rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 0.3125rem solid var(--color-dusk);
+}
+
+.fader::-moz-range-track {
+  height: 0.625rem;
+  border-radius: 999px;
+  background: var(--color-dusk);
+}
+
+.fader::-moz-range-progress {
+  height: 0.625rem;
+  border-radius: 999px;
+  background: var(--fader-color, var(--color-wipe));
+}
+
+.fader::-moz-range-thumb {
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 0.3125rem solid var(--color-dusk);
+}
+
+.fader:focus-visible {
+  outline: none;
+}
+
+.fader:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--color-wipe);
+  outline-offset: 2px;
+}
+
+.fader:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--color-wipe);
+  outline-offset: 2px;
+}
+
+.fader:disabled {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wipe-once > .wipe-fill {
+    animation: none;
+    clip-path: none;
+  }
+
+  .wipe > .wipe-fill {
+    transition: none;
+  }
+}
