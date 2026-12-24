@@ -64,12 +64,16 @@ export function MicConsole({ code, room, mics }: MicConsoleProps) {
         level={room.mix.mic2}
         onLevel={(mic2) => setMix({ mic2 })}
       />
-      {mics.error && (
+      {mics.error ? (
         <p role="alert" className="text-wipe text-sm font-bold">
           {mics.error}
         </p>
+      ) : (
+        !mics.wanted.some(Boolean) && (
+          <p className="text-wipe text-sm font-bold">Pick your mic from the list under Mic 1.</p>
+        )
       )}
-      <Delay ms={mics.latencyMs} />
+      {mics.live.some(Boolean) && <Delay ms={mics.latencyMs} />}
 
       <div className="border-dusk border-t-2 pt-6">
         <SoundControls room={room} code={code} />
@@ -98,8 +102,10 @@ type MicStripProps = {
 
 function MicStrip({ slot, name, color, mics, level, onLevel }: MicStripProps) {
   const selectId = useId();
-  const chosen = mics.selected[slot];
-  const other = mics.selected[slot === 0 ? 1 : 0];
+  const chosen = mics.wanted[slot];
+  const other = mics.wanted[slot === 0 ? 1 : 0];
+  const live = mics.live[slot] !== null;
+  const unplugged = chosen !== null && !mics.devices.some((d) => d.deviceId === chosen);
 
   return (
     <section aria-label={name} className="grid content-start gap-2">
@@ -119,6 +125,7 @@ function MicStrip({ slot, name, color, mics, level, onLevel }: MicStripProps) {
         className="bg-dusk h-11 w-full rounded-lg px-3 text-sm font-bold text-white"
       >
         <option value="">Not connected</option>
+        {unplugged && <option value={chosen}>Unplugged, waiting for it</option>}
         {mics.devices.map((device) => (
           <option
             key={device.deviceId}
@@ -129,14 +136,8 @@ function MicStrip({ slot, name, color, mics, level, onLevel }: MicStripProps) {
           </option>
         ))}
       </select>
-      <Meter engine={mics.engine} slot={slot} color={color} live={chosen !== null} />
-      <Fader
-        label="Level"
-        color={color}
-        value={level}
-        disabled={chosen === null}
-        onChange={onLevel}
-      />
+      <Meter engine={mics.engine} slot={slot} color={color} live={live} />
+      <Fader label="Level" color={color} value={level} disabled={!live} onChange={onLevel} />
     </section>
   );
 }

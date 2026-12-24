@@ -42,11 +42,22 @@ To search by name from your phone, give the backend a YouTube API key. It's free
    npx convex env set YOUTUBE_API_KEY your-key-here
    ```
 
-The free quota covers about 99 new searches a day. Results are remembered for a week, so
+The free quota covers 100 new searches a day. Results are remembered for a week, so
 repeat searches don't count.
 
 Karaoke versions (search with **Karaoke** selected) have the singer taken out. **Lyric
 videos** keep the original vocals.
+
+## The queue
+
+- **Take turns** is on to start with: everyone sings once before anyone sings twice, however
+  many songs they add. Turn it off under **Queue** on any phone and new songs go to the end.
+- Between songs, the screen calls the next singer up and counts down ten seconds, so there's
+  time to hand over the mic. Anyone can start sooner from their phone.
+- **Sung tonight**, under the queue, lists what's been sung. A song skipped by mistake can be
+  put back from there.
+- If a video won't play, its singer keeps their place: the next song they add within 20
+  minutes takes it.
 
 ## Mics
 
@@ -59,7 +70,9 @@ receiver, an audio interface, or the mic jack.
   delay between singing and hearing yourself.
 - The mic desk shows the delay the browser can measure. Under about 30 ms you won't notice
   it. Closing other apps that use audio helps.
-- If the speakers howl, point the mics away from them and turn **Mics** down.
+- If the speakers howl, press **X** on the host screen or **Mute the mics** on a phone, then
+  point the mics away from the speakers and turn **Mics** down.
+- A mic that's unplugged reconnects by itself when it's plugged back in.
 - On Windows, turn off "audio enhancements" for the mic in Sound settings. They're made
   for calls and add delay.
 
@@ -70,12 +83,14 @@ sound settings go over the network.
 
 | Key   | Does                      |
 | ----- | ------------------------- |
-| Space | Pause or resume           |
+| Space | Start, pause or resume    |
 | N     | Skip to the next song     |
+| X     | Mute or unmute the mics   |
 | M     | Show or hide the mic desk |
 | F     | Full screen               |
 
-If you reload the page, the room picks up where the song left off.
+If you reload the page, the room picks up where the song left off. Opening the room on another
+screen moves it there, and the first screen stops.
 
 ## What it can't do
 
@@ -133,7 +148,8 @@ song.
 | Command      | Does                                             |
 | ------------ | ------------------------------------------------ |
 | `pnpm dev`   | Runs the backend and the site, reloading on save |
-| `pnpm check` | Formats, lints and type-checks                   |
+| `pnpm check` | Checks formatting, lint and types                |
+| `pnpm test`  | Tests the queue and the mic engine               |
 | `pnpm build` | Builds the site into `dist`                      |
 
 Built with [Vite+](https://viteplus.dev), React, Tailwind and Convex.

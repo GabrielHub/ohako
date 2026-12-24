@@ -1,20 +1,23 @@
 import { useMutation, useQuery } from "convex/react";
-import { Maximize, Minimize, SkipForward, SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Maximize, Mic, MicOff, Minimize, SkipForward, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import { QrCode } from "../components/QrCode";
 import { Wipe } from "../components/Wipe";
+import { useSetMicsMuted } from "../lib/controls";
 import {
   joinHost,
   joinUrl,
   normalizeCode,
+  useJustBegan,
   useSongFraction,
   type Room,
   type Song,
 } from "../lib/room";
 import { MicConsole } from "../stage/MicConsole";
-import { useMics } from "../stage/useMics";
+import { Handover } from "../stage/Handover";
+import { micsWereOn, useMics } from "../stage/useMics";
 import { usePlayer } from "../stage/usePlayer";
 
 /** The host screen: plays the videos, runs the mics, shows who's up. */
@@ -22,12 +25,9 @@ export function Stage() {
   const params = useParams();
   const code = normalizeCode(params.code ?? "");
   const room = useQuery(api.rooms.get, { code });
-  const songs = useQuery(api.songs.list, { code });
+  const songs = useQuery(api.songs.list, room ? { roomId: room._id } : "skip");
 
-  if (room === undefined || songs === undefined) {
-    return <Message title="Opening the room" />;
-  }
-  if (room === null || songs === null) {
+  if (room === null) {
     return (
       <Message title="This room has closed">
         <p className="text-haze mt-4 max-w-[40ch]">
@@ -41,6 +41,9 @@ export function Stage() {
         </Link>
       </Message>
     );
+  }
+  if (room === undefined || songs === undefined) {
+    return <Message title="Opening the room" />;
   }
   return <StageRoom code={code} room={room} current={songs.current} upNext={songs.upNext} />;
 }
@@ -65,25 +68,39 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
   const [consoleOpen, setConsoleOpen] = useState(true);
   const [fullscreen, setFullscreen] = useState(() => document.fullscreenElement !== null);
 
-  const mics = useMics(code, room.mix);
-  const player = usePlayer(code, room, current, opened);
+  // One screen plays the room. Opening it somewhere else hands it over, so a laptop left
+  // open in the corner doesn't play the same song a second behind the TV.
+  const [hostId] = useState(() => Math.random().toString(36).slice(2));
+  const [claimed, setClaimed] = useState(false);
+  const claimHost = useMutation(api.rooms.claimHost);
+  useEffect(() => {
+    if (opened) void claimHost({ code, hostId }).then(() => setClaimed(true));
+  }, [opened, claimHost, code, hostId]);
+  const hosting = opened && room.hostId === hostId;
+  const replaced = claimed && !hosting;
+
+  const mics = useMics(code, room, hosting);
+  const player = usePlayer(code, room, current, hosting);
   const fraction = useSongFraction(room);
   const advance = useMutation(api.playback.advance);
   const setPaused = useMutation(api.playback.setPaused);
 
-  // For a few seconds after a song starts, the ticker calls the singer up.
-  const currentId = current?._id ?? null;
-  const [calledId, setCalledId] = useState<string | null>(null);
-  const calling = currentId !== null && calledId !== currentId;
+  const beginSong = useMutation(api.playback.begin);
+  const setMicsMuted = useSetMicsMuted(code);
+
+  const { on: micsOn, turnOff } = mics;
   useEffect(() => {
-    if (!currentId) return;
-    const timer = window.setTimeout(() => setCalledId(currentId), 7000);
-    return () => window.clearTimeout(timer);
-  }, [currentId]);
+    if (replaced && micsOn) void turnOff({ remember: true });
+  }, [replaced, micsOn, turnOff]);
+
+  const currentId = current?._id ?? null;
+  const begin = useCallback(() => {
+    if (currentId) void beginSong({ code, songId: currentId });
+  }, [beginSong, code, currentId]);
 
   const skip = useCallback(() => {
-    if (current) void advance({ code, fromId: current._id, outcome: "skipped" });
-  }, [advance, code, current]);
+    if (currentId) void advance({ code, fromId: currentId, outcome: "skipped" });
+  }, [advance, code, currentId]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -97,24 +114,50 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
   }, []);
 
   const paused = room.status === "paused";
+  const handingOver = room.status === "ready";
+  const muted = room.micsMuted === true;
+  const justBegan = useJustBegan(room);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (!hosting || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, select, textarea, button, a")) {
-        return;
-      }
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const on = (selector: string) =>
+        target instanceof HTMLElement && target.closest(selector) !== null;
+      if (on("input:not([type=range]), textarea, button, a")) return;
       const key = event.key.toLowerCase();
+      if (on("select")) {
+        // A list of mics keeps the keyboard after a pick. Muting has to work right then, and a
+        // letter mustn't jump to another mic.
+        if (!["x", "n", "m", "f"].includes(key)) return;
+        event.preventDefault();
+      }
       if (key === " " && currentId) {
         event.preventDefault();
-        void setPaused({ code, paused: !paused });
+        if (handingOver) begin();
+        else if (!justBegan()) void setPaused({ code, songId: currentId, paused: !paused });
+      } else if (key === "x") {
+        if (micsOn) setMicsMuted(!muted);
       } else if (key === "n") skip();
       else if (key === "m") setConsoleOpen((open) => !open);
       else if (key === "f") toggleFullscreen();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [code, currentId, paused, setPaused, skip, toggleFullscreen]);
+  }, [
+    begin,
+    code,
+    currentId,
+    handingOver,
+    hosting,
+    justBegan,
+    micsOn,
+    muted,
+    paused,
+    setMicsMuted,
+    setPaused,
+    skip,
+    toggleFullscreen,
+  ]);
 
   // Keep the screen awake while the room is open.
   useEffect(() => {
@@ -142,13 +185,31 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
     };
   }, [opened]);
 
-  const next = upNext[0];
-  const notice = player.blocked
-    ? "The browser is holding the video until you click."
-    : player.problem;
+  function openRoom() {
+    setOpened(true);
+    // Reloading the page turned the mics off with it.
+    if (micsWereOn()) void mics.turnOn();
+  }
+
+  async function takeBack() {
+    // The mics wait for the room: until it's ours again, they'd be turned straight off.
+    await claimHost({ code, hostId });
+    if (micsWereOn()) await mics.turnOn();
+  }
+
+  // A clicked button keeps the keyboard, so Space would press it again instead of pausing.
+  function releaseFocus(event: MouseEvent) {
+    const byMouse = event.detail > 0;
+    if (byMouse && event.target instanceof Element) event.target.closest("button")?.blur();
+  }
+
+  const [next, ...later] = upNext;
 
   return (
-    <div className="bg-dusk grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden">
+    <div
+      onClickCapture={releaseFocus}
+      className="bg-dusk grid h-dvh grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
+    >
       <div
         className={`grid min-h-0 ${consoleOpen ? "grid-cols-[minmax(0,1fr)_clamp(17rem,24vw,23rem)]" : "grid-cols-1"}`}
       >
@@ -159,6 +220,9 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
             style={{ width: "min(100cqw, 100cqh * 16 / 9)" }}
           />
           {!current && <Invitation code={code} />}
+          {current && handingOver && hosting && (
+            <Handover key={current._id} song={current} onBegin={begin} />
+          )}
         </main>
         {consoleOpen && (
           <aside
@@ -171,22 +235,27 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
       </div>
 
       <footer>
-        {notice && (
-          <div
-            role="alert"
-            className="bg-wipe text-dusk flex items-center gap-4 px-6 py-3 font-bold"
-          >
-            <p className="flex-1">{notice}</p>
-            {player.blocked && (
-              <button
-                type="button"
-                onClick={player.unblock}
-                className="bg-dusk h-10 rounded-full px-5 font-extrabold text-white"
-              >
-                Start the video
-              </button>
-            )}
-          </div>
+        {player.trouble?.kind === "blocked" && (
+          <Notice action="Start the video" onAction={player.unblock}>
+            The browser is holding the video until you click.
+          </Notice>
+        )}
+        {player.trouble?.kind === "stuck" && (
+          <Notice action="Try again" onAction={player.retry}>
+            {player.trouble.message} Check the internet connection, or skip to the next song.
+          </Notice>
+        )}
+        {player.failed && (
+          <Notice>
+            YouTube won't play “{player.failed.title}” here. {player.failed.singer}, pick another
+            version and you'll keep your place.
+          </Notice>
+        )}
+        {mics.missing.length > 0 && (
+          <Notice>
+            {mics.missing.length === 2 ? "Both mics" : `Mic ${(mics.missing[0] ?? 0) + 1}`}{" "}
+            disconnected. Check the receiver or cable. The sound comes back when it's plugged in.
+          </Notice>
         )}
 
         <div className="bg-booth grid grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_auto] items-stretch">
@@ -209,27 +278,16 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
           <div className="flex min-w-0 flex-col justify-center px-6 py-3">
             {current ? (
               <>
-                <p className="text-haze text-sm">{paused ? "Paused" : "Singing now"}</p>
-                {calling ? (
-                  <Wipe
-                    key={current._id}
-                    once
-                    duration={3}
-                    text={`${current.singer}, you're up`}
-                    truncate
-                    className="text-[clamp(1.4rem,2.3vw,2.3rem)]"
-                  />
-                ) : (
-                  <Wipe
-                    text={current.title}
-                    progress={fraction}
-                    truncate
-                    className="text-[clamp(1.4rem,2.3vw,2.3rem)]"
-                  />
-                )}
-                <p className="truncate text-sm font-bold">
-                  {calling ? current.title : current.singer}
+                <p className="text-haze text-sm">
+                  {handingOver ? "Getting ready" : paused ? "Paused" : "Singing now"}
                 </p>
+                <Wipe
+                  text={current.title}
+                  progress={fraction}
+                  truncate
+                  className="text-[clamp(1.4rem,2.3vw,2.3rem)]"
+                />
+                <p className="truncate text-sm font-bold">{current.singer}</p>
               </>
             ) : (
               <p className="text-haze max-w-[44ch]">
@@ -241,13 +299,21 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
           <div className="border-dusk flex min-w-0 flex-col justify-center border-l-2 px-6 py-3">
             {next ? (
               <>
-                <p className="text-haze text-sm">
-                  Next{upNext.length > 1 ? `, then ${upNext.length - 1} more` : ""}
-                </p>
+                <p className="text-haze text-sm">Next</p>
                 <p className="truncate text-[clamp(1.05rem,1.5vw,1.5rem)] font-extrabold">
-                  {next.title}
+                  {next.singer}
                 </p>
-                <p className="truncate text-sm font-bold">{next.singer}</p>
+                <p className="truncate text-sm font-bold">{next.title}</p>
+                {later.length > 0 && (
+                  <p className="text-haze truncate text-sm">
+                    Then{" "}
+                    {later
+                      .slice(0, 3)
+                      .map((song) => song.singer)
+                      .join(", ")}
+                    {later.length > 3 ? ` and ${later.length - 3} more` : ""}
+                  </p>
+                )}
               </>
             ) : (
               current && <p className="text-haze text-sm">Nothing queued after this.</p>
@@ -258,6 +324,19 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
             <IconButton label="Skip this song (N)" onClick={skip} disabled={!current}>
               <SkipForward aria-hidden="true" size={22} strokeWidth={2.5} />
             </IconButton>
+            {mics.on && (
+              <IconButton
+                label={muted ? "Unmute the mics (X)" : "Mute the mics (X)"}
+                pressed={muted}
+                onClick={() => setMicsMuted(!muted)}
+              >
+                {muted ? (
+                  <MicOff aria-hidden="true" size={22} strokeWidth={2.5} />
+                ) : (
+                  <Mic aria-hidden="true" size={22} strokeWidth={2.5} />
+                )}
+              </IconButton>
+            )}
             <IconButton
               label={consoleOpen ? "Hide the mic desk (M)" : "Show the mic desk (M)"}
               pressed={consoleOpen}
@@ -280,23 +359,74 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
       </footer>
 
       {!opened && (
-        <div className="bg-booth fixed inset-0 z-10 grid place-items-center p-8 text-center">
-          <div>
-            <p className="font-display text-wipe text-6xl tracking-[0.08em]">{code}</p>
-            <h1 className="lyric mt-4 text-4xl">The room is ready</h1>
-            <p className="text-haze mx-auto mt-4 max-w-[38ch]">
-              Browsers hold back sound until a page has been clicked once.
-            </p>
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setOpened(true)}
-              className="bg-wipe text-dusk mt-8 h-14 rounded-full px-8 text-lg font-extrabold"
-            >
-              Open the room
-            </button>
-          </div>
-        </div>
+        <Curtain
+          code={code}
+          title="The room is ready"
+          detail="Browsers hold back sound until a page has been clicked once."
+          action="Open the room"
+          onAction={openRoom}
+        />
+      )}
+      {replaced && (
+        <Curtain
+          code={code}
+          title="Playing on another screen"
+          detail="Someone opened this room somewhere else, so this screen has stopped."
+          action="Play here instead"
+          onAction={() => void takeBack()}
+        />
+      )}
+    </div>
+  );
+}
+
+type CurtainProps = {
+  code: string;
+  title: string;
+  detail: string;
+  action: string;
+  onAction: () => void;
+};
+
+/** Covers the stage when it needs a click before it can play. */
+function Curtain({ code, title, detail, action, onAction }: CurtainProps) {
+  return (
+    <div className="bg-booth fixed inset-0 z-10 grid place-items-center p-8 text-center">
+      <div>
+        <p className="font-display text-wipe text-6xl tracking-[0.08em]">{code}</p>
+        <h1 className="lyric mt-4 text-4xl">{title}</h1>
+        <p className="text-haze mx-auto mt-4 max-w-[38ch]">{detail}</p>
+        <button
+          type="button"
+          autoFocus
+          onClick={onAction}
+          className="bg-wipe text-dusk mt-8 h-14 rounded-full px-8 text-lg font-extrabold"
+        >
+          {action}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type NoticeProps = { children: ReactNode; action?: string; onAction?: () => void };
+
+/** A yellow bar above the ticker for things the room should know about. */
+function Notice({ children, action, onAction }: NoticeProps) {
+  return (
+    <div
+      role="alert"
+      className="bg-wipe text-dusk border-dusk flex items-center gap-4 border-b-2 px-6 py-3 font-bold"
+    >
+      <p className="flex-1">{children}</p>
+      {action && (
+        <button
+          type="button"
+          onClick={onAction}
+          className="bg-dusk h-10 shrink-0 rounded-full px-5 font-extrabold text-white"
+        >
+          {action}
+        </button>
       )}
     </div>
   );

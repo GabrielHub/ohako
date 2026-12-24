@@ -21,8 +21,7 @@ export type LookupResponse =
 const API = "https://www.googleapis.com/youtube/v3";
 const VIDEO_ID = /^[\w-]{11}$/;
 
-// A YouTube search costs 100 of the 10,000 daily quota units, so repeat searches are
-// served from the cache for a week.
+// YouTube allows 100 searches a day, so repeat searches are served from the cache for a week.
 const searchCache = new ActionCache(components.actionCache, {
   action: internal.youtube.fetchSearch,
   name: "youtube-search-v1",

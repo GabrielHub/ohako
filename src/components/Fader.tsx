@@ -13,7 +13,7 @@ type FaderProps = {
   onChange: (value: number) => void;
 };
 
-const SEND_EVERY_MS = 70;
+const SEND_EVERY_MS = 120;
 
 const COLORS = {
   wipe: "var(--color-wipe)",

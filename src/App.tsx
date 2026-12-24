@@ -1,5 +1,6 @@
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { CrashScreen } from "./components/CrashScreen.tsx";
 import { Home } from "./routes/Home.tsx";
 import { Remote } from "./routes/Remote.tsx";
 import { Stage } from "./routes/Stage.tsx";
@@ -23,16 +24,18 @@ const convex = convexUrl ? new ConvexReactClient(convexUrl) : null;
 export function App() {
   if (!convex) return <NotConnected />;
   return (
-    <ConvexProvider client={convex}>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/stage/:code" element={<Stage />} />
-          <Route path="/r/:code" element={<Remote />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </ConvexProvider>
+    <CrashScreen>
+      <ConvexProvider client={convex}>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/stage/:code" element={<Stage />} />
+            <Route path="/r/:code" element={<Remote />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ConvexProvider>
+    </CrashScreen>
   );
 }
 

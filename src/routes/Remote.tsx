@@ -1,47 +1,27 @@
-import { useMutation, useQuery } from "convex/react";
-import {
-  ListMusic,
-  Pause,
-  Play,
-  RotateCcw,
-  Search,
-  SkipForward,
-  SlidersHorizontal,
-} from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useQuery } from "convex/react";
+import { ListMusic, Search, SlidersHorizontal } from "lucide-react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 import { api } from "../../convex/_generated/api";
 import { SoundControls } from "../components/SoundControls";
-import { Wipe } from "../components/Wipe";
-import {
-  loadName,
-  normalizeCode,
-  saveName,
-  useSongFraction,
-  type Room,
-  type Song,
-} from "../lib/room";
+import { loadName, normalizeCode, saveName, type Room, type Song } from "../lib/room";
 import { FindSongs } from "../remote/FindSongs";
+import { NowPlaying } from "../remote/NowPlaying";
 import { QueueList } from "../remote/QueueList";
+import { Reconnecting } from "../remote/Reconnecting";
+import { useMySongs } from "../remote/useMySongs";
+import { YourTurn } from "../remote/YourTurn";
 
 /** The phone remote: add songs, see the queue, control playback and the mic sound. */
 export function Remote() {
   const params = useParams();
   const code = normalizeCode(params.code ?? "");
   const room = useQuery(api.rooms.get, { code });
-  const songs = useQuery(api.songs.list, { code });
+  const songs = useQuery(api.songs.list, room ? { roomId: room._id } : "skip");
   const [name, setName] = useState(loadName);
   const [renaming, setRenaming] = useState(false);
 
-  if (room === undefined || songs === undefined) {
-    return (
-      <Centered>
-        <h1 className="lyric text-3xl">Finding the room</h1>
-      </Centered>
-    );
-  }
-
-  if (room === null || songs === null) {
+  if (room === null) {
     return (
       <Centered>
         <h1 className="lyric text-3xl">No room with that code</h1>
@@ -58,30 +38,46 @@ export function Remote() {
     );
   }
 
-  if (!name || renaming) {
+  if (room === undefined || songs === undefined) {
     return (
-      <NameForm
-        code={code}
-        initial={name}
-        onSave={(next) => {
-          saveName(next);
-          setName(next);
-          setRenaming(false);
-        }}
-      />
+      <>
+        <Reconnecting />
+        <Centered>
+          <h1 className="lyric text-3xl">Finding the room</h1>
+        </Centered>
+      </>
     );
   }
 
+  const askingName = !name || renaming;
   return (
-    <RemoteRoom
-      code={code}
-      room={room}
-      name={name}
-      current={songs.current}
-      upNext={songs.upNext}
-      failed={songs.failed}
-      onRename={() => setRenaming(true)}
-    />
+    <>
+      {askingName && (
+        <NameForm
+          code={code}
+          initial={name}
+          onSave={(next) => {
+            saveName(next);
+            setName(next);
+            setRenaming(false);
+          }}
+        />
+      )}
+      {name && (
+        <div hidden={askingName}>
+          <RemoteRoom
+            key={code}
+            code={code}
+            room={room}
+            name={name}
+            current={songs.current}
+            upNext={songs.upNext}
+            failed={songs.failed}
+            onRename={() => setRenaming(true)}
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -151,77 +147,59 @@ type RemoteRoomProps = {
 
 function RemoteRoom({ code, room, name, current, upNext, failed, onRename }: RemoteRoomProps) {
   const [tab, setTab] = useState<Tab>("songs");
-  const fraction = useSongFraction(room);
-  const setPaused = useMutation(api.playback.setPaused);
-  const startOver = useMutation(api.playback.startOver);
-  const advance = useMutation(api.playback.advance);
-  const paused = room.status === "paused";
+  const { ids, remember } = useMySongs(code);
+  const mine = useMemo(() => new Set(ids), [ids]);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
-      <header className="bg-screen sticky top-0 z-10 px-5 pt-4 pb-5">
-        <div className="flex items-baseline justify-between gap-4 text-sm">
-          <p>
-            Room <span className="font-display text-wipe tracking-[0.08em]">{code}</span>
-          </p>
-          <button
-            type="button"
-            onClick={onRename}
-            className="min-w-0 truncate underline decoration-2 underline-offset-4"
-          >
-            Singing as <span className="font-extrabold">{name}</span>
-          </button>
-        </div>
-
-        {current ? (
-          <div className="mt-4">
-            <p className="text-sm">
-              {paused ? "Paused" : "Singing now"}
-              <span className="font-extrabold">, {current.singer}</span>
+      <header className="bg-screen sticky top-0 z-10">
+        <Reconnecting />
+        <div className="px-5 pt-4 pb-5">
+          <div className="flex items-baseline justify-between gap-4 text-sm">
+            <p className="shrink-0">
+              Room <span className="font-display text-wipe tracking-[0.08em]">{code}</span>
             </p>
-            <Wipe text={current.title} progress={fraction} truncate className="mt-1 text-xl" />
-            <div className="mt-4 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void setPaused({ code, paused: !paused })}
-                className="bg-wipe text-dusk flex h-12 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full px-3 font-extrabold"
-              >
-                {paused ? (
-                  <Play aria-hidden="true" size={20} strokeWidth={3} />
-                ) : (
-                  <Pause aria-hidden="true" size={20} strokeWidth={3} />
-                )}
-                {paused ? "Resume" : "Pause"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void startOver({ code })}
-                className="bg-dusk flex h-12 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold text-white"
-              >
-                <RotateCcw aria-hidden="true" size={18} strokeWidth={2.5} />
-                Start over
-              </button>
-              <button
-                type="button"
-                onClick={() => void advance({ code, fromId: current._id, outcome: "skipped" })}
-                className="bg-dusk flex h-12 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold text-white"
-              >
-                <SkipForward aria-hidden="true" size={18} strokeWidth={2.5} />
-                Skip
-              </button>
+            <button
+              type="button"
+              onClick={onRename}
+              className="min-w-0 truncate underline decoration-2 underline-offset-4"
+            >
+              Singing as <span className="font-extrabold">{name}</span>
+            </button>
+          </div>
+
+          {current ? (
+            <NowPlaying code={code} room={room} current={current} mine={mine.has(current._id)} />
+          ) : (
+            <div className="mt-4">
+              <p className="lyric text-2xl">Nothing playing yet</p>
+              <p className="mt-2 text-sm">Add a song and it starts on the big screen.</p>
             </div>
-          </div>
-        ) : (
-          <div className="mt-4">
-            <p className="lyric text-2xl">Nothing playing yet</p>
-            <p className="mt-2 text-sm">Add a song and it starts on the big screen.</p>
-          </div>
-        )}
+          )}
+          <YourTurn current={current} upNext={upNext} mine={mine} />
+        </div>
       </header>
 
       <main className="flex-1 px-5 pt-5 pb-28">
-        {tab === "songs" && <FindSongs code={code} singer={name} />}
-        {tab === "queue" && <QueueList current={current} upNext={upNext} failed={failed} />}
+        <h1 className="sr-only">
+          {tab === "songs" ? "Find songs" : tab === "queue" ? "Queue" : "Sound"}
+        </h1>
+        {/* Hidden, not removed, so a search survives a look at the queue. */}
+        <div hidden={tab !== "songs"}>
+          <FindSongs code={code} singer={name} onAdded={remember} />
+        </div>
+        {tab === "queue" && (
+          <QueueList
+            code={code}
+            room={room}
+            singer={name}
+            current={current}
+            upNext={upNext}
+            failed={failed}
+            mine={mine}
+            onAdded={remember}
+          />
+        )}
         {tab === "sound" && (
           <div className="grid gap-6">
             {room.micCount === 0 && (

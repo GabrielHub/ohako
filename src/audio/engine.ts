@@ -95,20 +95,41 @@ export class MicEngine {
   private graph: Graph | null = null;
   private voices: [Voice | null, Voice | null] = [null, null];
   private mix: MixSettings | null = null;
+  private muted = false;
+  /** Opening a mic takes a moment. Changes wait their turn so none overtakes another. */
+  private queue: Promise<unknown> = Promise.resolve();
 
-  get running(): boolean {
-    return this.graph !== null && this.graph.ctx.state === "running";
+  private lost: ((slot: MicSlot) => void) | null = null;
+
+  /** Says when a live mic goes away by itself: unplugged, or its receiver lost power. */
+  onLost(listener: ((slot: MicSlot) => void) | null): void {
+    this.lost = listener;
+  }
+
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(task);
+    this.queue = result.catch(() => {});
+    return result;
   }
 
   /** Builds the audio graph. Browsers only allow this from a click or key press. */
-  async start(): Promise<void> {
-    if (!this.graph) this.graph = this.build();
-    if (this.graph.ctx.state !== "running") await this.graph.ctx.resume();
-    if (this.mix) this.applyMix(this.mix);
+  start(): Promise<void> {
+    return this.inTurn(async () => {
+      if (!this.graph) this.graph = this.build();
+      if (this.graph.ctx.state !== "running") await this.graph.ctx.resume();
+      if (this.mix) this.applyMix(this.mix, this.muted);
+    });
+  }
+
+  /** Restarts sound the browser stopped, for example while the computer slept. */
+  wake(): void {
+    const ctx = this.graph?.ctx;
+    if (ctx && ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
   }
 
   private build(): Graph {
     const ctx = new AudioContext({ latencyHint: "interactive" });
+    ctx.addEventListener("statechange", () => this.wake());
 
     const bus = ctx.createGain();
     const rumble = ctx.createBiquadFilter();
@@ -162,27 +183,36 @@ export class MicEngine {
       for (const track of probe.getTracks()) track.stop();
     }
     const devices = await navigator.mediaDevices.enumerateDevices();
-    return devices
-      .filter((device) => device.kind === "audioinput" && device.deviceId !== "communications")
-      .map((device, index) => ({
-        deviceId: device.deviceId,
-        label: device.label || `Microphone ${index + 1}`,
-      }));
+    return (
+      devices
+        // Chrome also lists "default" and "communications", which stand for one of the others
+        // and quietly become a different mic when it's unplugged.
+        .filter(
+          (device) =>
+            device.kind === "audioinput" &&
+            device.deviceId !== "default" &&
+            device.deviceId !== "communications",
+        )
+        .map((device, index) => ({
+          deviceId: device.deviceId,
+          label: device.label || `Microphone ${index + 1}`,
+        }))
+    );
   }
 
   /** Connects a microphone to a slot, or clears the slot when `deviceId` is null. */
-  async setInput(slot: MicSlot, deviceId: string | null): Promise<void> {
+  setInput(slot: MicSlot, deviceId: string | null): Promise<void> {
+    return this.inTurn(() => this.connect(slot, deviceId));
+  }
+
+  private async connect(slot: MicSlot, deviceId: string | null): Promise<void> {
     const graph = this.graph;
     if (!graph) throw new Error("Turn the mics on first.");
 
     const current = this.voices[slot];
-    if (current?.deviceId === deviceId) return;
-    if (current) {
-      current.source.disconnect();
-      current.trim.disconnect();
-      for (const track of current.stream.getTracks()) track.stop();
-      this.voices[slot] = null;
-    }
+    const live = current?.stream.getAudioTracks()[0]?.readyState === "live";
+    if (current && live && current.deviceId === deviceId) return;
+    if (current) this.release(slot);
     if (deviceId === null) return;
 
     // Voice-call processing ruins singing: echo cancellation fights the backing track,
@@ -196,6 +226,12 @@ export class MicEngine {
       latency: { ideal: 0 },
     };
     const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    // Fires when the mic goes away, not when we stop it ourselves.
+    stream.getAudioTracks()[0]?.addEventListener("ended", () => {
+      if (this.voices[slot]?.stream !== stream) return;
+      this.release(slot);
+      this.lost?.(slot);
+    });
 
     const source = graph.ctx.createMediaStreamSource(stream);
     const trim = graph.ctx.createGain();
@@ -212,19 +248,21 @@ export class MicEngine {
       analyser,
       samples: new Float32Array(analyser.fftSize),
     };
-    if (this.mix) this.applyMix(this.mix);
+    if (this.mix) this.applyMix(this.mix, this.muted);
   }
 
-  inputId(slot: MicSlot): string | null {
-    return this.voices[slot]?.deviceId ?? null;
+  private release(slot: MicSlot): void {
+    const voice = this.voices[slot];
+    if (!voice) return;
+    this.voices[slot] = null;
+    voice.source.disconnect();
+    voice.trim.disconnect();
+    for (const track of voice.stream.getTracks()) track.stop();
   }
 
-  get liveCount(): number {
-    return this.voices.filter(Boolean).length;
-  }
-
-  applyMix(mix: MixSettings): void {
+  applyMix(mix: MixSettings, muted: boolean): void {
     this.mix = mix;
+    this.muted = muted;
     const graph = this.graph;
     if (!graph) return;
     const now = graph.ctx.currentTime;
@@ -234,7 +272,8 @@ export class MicEngine {
     this.voices.forEach((voice, slot) => {
       if (voice) set(voice.trim.gain, toGain(trims[slot] ?? 0, 80));
     });
-    set(graph.voiceLevel.gain, toGain(mix.micVolume, 70));
+    // Muting here cuts the voice at once and lets the reverb and echo already ringing fade.
+    set(graph.voiceLevel.gain, muted ? 0 : toGain(mix.micVolume, 70));
     set(graph.bass.gain, mix.bass);
     set(graph.treble.gain, mix.treble);
 
@@ -278,15 +317,13 @@ export class MicEngine {
     return Math.round((input + output) * 1000);
   }
 
-  async stop(): Promise<void> {
-    for (const voice of this.voices) {
-      if (!voice) continue;
-      voice.source.disconnect();
-      for (const track of voice.stream.getTracks()) track.stop();
-    }
-    this.voices = [null, null];
-    const graph = this.graph;
-    this.graph = null;
-    if (graph && graph.ctx.state !== "closed") await graph.ctx.close();
+  stop(): Promise<void> {
+    return this.inTurn(async () => {
+      this.release(0);
+      this.release(1);
+      const graph = this.graph;
+      this.graph = null;
+      if (graph && graph.ctx.state !== "closed") await graph.ctx.close();
+    });
   }
 }

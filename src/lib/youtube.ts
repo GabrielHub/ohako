@@ -12,11 +12,13 @@ export const PlayerState = {
 
 export interface YouTubePlayer {
   loadVideoById(options: { videoId: string; startSeconds?: number }): void;
+  cueVideoById(options: { videoId: string; startSeconds?: number }): void;
   playVideo(): void;
   pauseVideo(): void;
   stopVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   setVolume(volume: number): void;
+  unMute(): void;
   getCurrentTime(): number;
   getDuration(): number;
   getPlayerState(): number;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Doc } from "../../convex/_generated/dataModel";
 
 declare const __LAN_HOST__: string;
@@ -85,4 +85,37 @@ export function saveName(name: string): void {
   } catch {
     // Private browsing can refuse storage; the name then lasts for this visit only.
   }
+}
+
+/**
+ * Where to pick a song up after a reload. This computer's own note is exact, but it's only
+ * right if it agrees with the room's, which is up to 15 seconds behind: another screen may
+ * have played the song since, or someone may have started it over.
+ */
+export function resumePosition(saved: number | null, reported: number | undefined): number {
+  if (reported === undefined) return saved ?? 0;
+  if (saved !== null && saved >= reported && saved - reported < 20) return saved;
+  return reported;
+}
+
+/**
+ * Says whether the song started within the last second. Start turns into Pause as the
+ * countdown ends, so a tap meant for one can land on the other.
+ */
+export function useJustBegan(room: Room): () => boolean {
+  const { status } = room;
+  const before = useRef(status);
+  const beganAt = useRef(0);
+  useEffect(() => {
+    if (before.current === "ready" && status === "playing") beganAt.current = Date.now();
+    before.current = status;
+  }, [status]);
+  return useCallback(() => Date.now() - beganAt.current < 1000, []);
+}
+
+/** 1 → "1st", 12 → "12th", 23 → "23rd" */
+export function ordinal(n: number): string {
+  const teens = n % 100 >= 11 && n % 100 <= 13;
+  const ending = teens ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${ending}`;
 }

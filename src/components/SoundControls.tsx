@@ -1,5 +1,6 @@
+import { Mic, MicOff } from "lucide-react";
 import { PRESETS } from "../audio/presets";
-import { useSetMix, useSetMusicVolume } from "../lib/controls";
+import { useSetMicsMuted, useSetMix, useSetMusicVolume } from "../lib/controls";
 import type { Room } from "../lib/room";
 import { Fader } from "./Fader";
 
@@ -17,11 +18,30 @@ const milliseconds = (value: number) => `${Math.round(value)} ms`;
 export function SoundControls({ room, code, trims }: SoundControlsProps) {
   const setMix = useSetMix(code);
   const setMusicVolume = useSetMusicVolume(code);
+  const setMicsMuted = useSetMicsMuted(code);
+  const muted = room.micsMuted === true;
   const { mix } = room;
   const custom = (patch: Partial<Room["mix"]>) => setMix({ ...patch, preset: "custom" });
 
   return (
     <div className="grid gap-8">
+      {(room.micCount > 0 || muted) && (
+        <button
+          type="button"
+          onClick={() => setMicsMuted(!muted)}
+          className={`flex h-12 items-center justify-center gap-2 rounded-full px-5 font-extrabold ${
+            muted ? "bg-wipe text-dusk" : "bg-dusk hover:bg-dusk/70 text-white"
+          }`}
+        >
+          {muted ? (
+            <Mic aria-hidden="true" size={20} strokeWidth={2.5} />
+          ) : (
+            <MicOff aria-hidden="true" size={20} strokeWidth={2.5} />
+          )}
+          {muted ? "Unmute the mics" : "Mute the mics"}
+        </button>
+      )}
+
       <section aria-label="Levels" className="grid content-start gap-1">
         <Fader label="Music" color="white" value={room.musicVolume} onChange={setMusicVolume} />
         <Fader

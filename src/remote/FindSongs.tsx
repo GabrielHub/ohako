@@ -1,6 +1,6 @@
 import { useAction, useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { Check, Plus, Search } from "lucide-react";
+import { Check, LoaderCircle, Plus, Search } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "../../convex/_generated/api";
 import type { Video } from "../../convex/youtube";
@@ -21,29 +21,45 @@ type Results =
   | { state: "videos"; videos: Video[] }
   | { state: "message"; text: string };
 
-type FindSongsProps = { code: string; singer: string };
+type FindSongsProps = {
+  code: string;
+  singer: string;
+  onAdded: (songId: string) => void;
+};
 
 /** Search YouTube, or paste a link, and add songs to the room's queue. */
-export function FindSongs({ code, singer }: FindSongsProps) {
+export function FindSongs({ code, singer, onAdded }: FindSongsProps) {
   const [text, setText] = useState("");
   const [flavor, setFlavor] = useState<Flavor>("karaoke");
   const [results, setResults] = useState<Results>({ state: "empty" });
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [adding, setAdding] = useState<ReadonlySet<string>>(new Set());
+  /** Read out by screen readers; everyone else can see it happen. */
+  const [announcement, setAnnouncement] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const search = useAction(api.youtube.search);
   const lookup = useAction(api.youtube.lookup);
   const addSong = useMutation(api.songs.add);
   // Only the latest request may fill the list; slower earlier ones are dropped.
   const request = useRef(0);
+  // The same ids as `adding`, but up to date between renders, however fast the taps come.
+  const underway = useRef(new Set<string>());
 
   async function find(input: string, chosenFlavor: Flavor) {
     const query = input.trim();
     if (!query) return;
     const mine = ++request.current;
     const show = (next: Results) => {
-      if (mine === request.current) setResults(next);
+      if (mine !== request.current) return;
+      setResults(next);
+      if (next.state === "message") setAnnouncement(next.text);
+      if (next.state === "videos") {
+        const count = next.videos.length;
+        setAnnouncement(count === 1 ? "1 result" : `${count} results`);
+      }
     };
     setResults({ state: "searching" });
+    setAnnouncement("Searching");
     setAddError(null);
 
     try {
@@ -91,6 +107,8 @@ export function FindSongs({ code, singer }: FindSongsProps) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
+    // Puts the phone's keyboard away so the results are visible.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     void find(text, flavor);
   }
 
@@ -100,9 +118,13 @@ export function FindSongs({ code, singer }: FindSongsProps) {
   }
 
   async function add(video: Video) {
+    // On slow Wi-Fi it's tempting to tap again, and every tap would queue another copy.
+    if (underway.current.has(video.videoId)) return;
+    underway.current.add(video.videoId);
+    setAdding((previous) => new Set(previous).add(video.videoId));
     setAddError(null);
     try {
-      await addSong({
+      const songId = await addSong({
         code,
         videoId: video.videoId,
         title: video.title,
@@ -110,13 +132,22 @@ export function FindSongs({ code, singer }: FindSongsProps) {
         durationSec: video.durationSec,
         singer,
       });
+      onAdded(songId);
       setAdded((previous) => new Set(previous).add(video.videoId));
+      setAnnouncement(`Added ${video.title}`);
     } catch (error) {
       setAddError(
         error instanceof ConvexError && typeof error.data === "string"
           ? error.data
           : "That song wasn't added. Try again.",
       );
+    } finally {
+      underway.current.delete(video.videoId);
+      setAdding((previous) => {
+        const next = new Set(previous);
+        next.delete(video.videoId);
+        return next;
+      });
     }
   }
 
@@ -171,7 +202,11 @@ export function FindSongs({ code, singer }: FindSongsProps) {
         </p>
       )}
 
-      <div className="mt-5" aria-live="polite">
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
+      <div className="mt-5">
         {results.state === "empty" && (
           <p className="text-haze max-w-[42ch]">
             Karaoke versions have the singer taken out. Lyric videos keep the original vocals, which
@@ -184,6 +219,7 @@ export function FindSongs({ code, singer }: FindSongsProps) {
           <ul>
             {results.videos.map((video) => {
               const isAdded = added.has(video.videoId);
+              const isAdding = adding.has(video.videoId);
               return (
                 <li
                   key={video.videoId}
@@ -210,12 +246,20 @@ export function FindSongs({ code, singer }: FindSongsProps) {
                   <button
                     type="button"
                     onClick={() => void add(video)}
+                    aria-disabled={isAdding}
                     aria-label={isAdded ? `Add ${video.title} again` : `Add ${video.title}`}
                     className={`grid size-12 shrink-0 place-items-center rounded-full ${
                       isAdded ? "bg-dusk text-wipe" : "bg-wipe text-dusk"
                     }`}
                   >
-                    {isAdded ? (
+                    {isAdding ? (
+                      <LoaderCircle
+                        aria-hidden="true"
+                        size={22}
+                        strokeWidth={3}
+                        className="animate-spin"
+                      />
+                    ) : isAdded ? (
                       <Check aria-hidden="true" size={22} strokeWidth={3} />
                     ) : (
                       <Plus aria-hidden="true" size={22} strokeWidth={3} />
