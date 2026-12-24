@@ -36,6 +36,11 @@ export default defineConfig(({ command, mode }) => {
       port: 5173,
       proxy: localBackend ? { "/api": { target: localBackend, ws: true } } : undefined,
     },
+    test: {
+      // The runtime Convex functions run in is closer to this than to Node.
+      environment: "edge-runtime",
+      include: ["tests/**/*.test.ts"],
+    },
     fmt: {
       ignorePatterns: generated,
     },

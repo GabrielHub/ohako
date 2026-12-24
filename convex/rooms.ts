@@ -102,6 +102,25 @@ export const setMusicVolume = mutation({
   },
 });
 
+export const setMicsMuted = mutation({
+  args: { code: v.string(), muted: v.boolean() },
+  handler: async (ctx, { code, muted }) => {
+    const room = await roomByCode(ctx, code);
+    if (room) await ctx.db.patch("rooms", room._id, { micsMuted: muted });
+    return null;
+  },
+});
+
+/** Makes the calling page the one that plays this room. The latest screen to ask wins. */
+export const claimHost = mutation({
+  args: { code: v.string(), hostId: v.string() },
+  handler: async (ctx, { code, hostId }) => {
+    const room = await roomByCode(ctx, code);
+    if (room) await ctx.db.patch("rooms", room._id, { hostId: hostId.slice(0, 64), micCount: 0 });
+    return null;
+  },
+});
+
 /** The host screen reports how many mics are live. */
 export const setMicCount = mutation({
   args: { code: v.string(), count: v.number() },

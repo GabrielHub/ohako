@@ -13,6 +13,7 @@ import type * as lib from "../lib.js";
 import type * as playback from "../playback.js";
 import type * as rooms from "../rooms.js";
 import type * as songs from "../songs.js";
+import type * as turns from "../turns.js";
 import type * as youtube from "../youtube.js";
 
 import type {
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   playback: typeof playback;
   rooms: typeof rooms;
   songs: typeof songs;
+  turns: typeof turns;
   youtube: typeof youtube;
 }>;
 

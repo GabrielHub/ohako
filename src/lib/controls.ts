@@ -23,6 +23,16 @@ export function useSetMix(code: string) {
   return useCallback((patch: MixPatch) => void mutate({ code, patch }), [mutate, code]);
 }
 
+/** Silences the mics, or brings them back at the levels they had. */
+export function useSetMicsMuted(code: string) {
+  const mutate = useMutation(api.rooms.setMicsMuted).withOptimisticUpdate((store, args) => {
+    const room = store.getQuery(api.rooms.get, { code: args.code });
+    if (room)
+      store.setQuery(api.rooms.get, { code: args.code }, { ...room, micsMuted: args.muted });
+  });
+  return useCallback((muted: boolean) => void mutate({ code, muted }), [mutate, code]);
+}
+
 export function useSetMusicVolume(code: string) {
   const mutate = useMutation(api.rooms.setMusicVolume).withOptimisticUpdate((store, args) => {
     const room = store.getQuery(api.rooms.get, { code: args.code });
