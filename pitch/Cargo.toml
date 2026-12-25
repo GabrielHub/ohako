@@ -1,0 +1,15 @@
+[package]
+name = "ohako-pitch"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Works out which note a mic is hearing, live, for Ohako's singing scores."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

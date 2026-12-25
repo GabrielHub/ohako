@@ -7,10 +7,16 @@
  *   mic 2 ─ trim ─┘                                               ├─ reverb ─────────┼─ soft clip ─ speakers
  *                                                                 └─ echo (repeats) ─┘
  *
+ * For singing scores, a pitch detector listens to each mic ahead of its trim. It's a side
+ * branch that never reaches the speakers.
+ *
  * Everything on the dry path is free of added delay: no compressor (Chrome's looks ahead
  * 6 ms) and no oversampling. What's left is the delay of the audio hardware itself, which
  * `latencyMs()` reports.
  */
+
+import { PitchTap } from "./pitch";
+import type { PitchFrame } from "./tape";
 
 export type MixSettings = {
   micVolume: number; // 0..100
@@ -34,6 +40,7 @@ type Voice = {
   trim: GainNode;
   analyser: AnalyserNode;
   samples: Float32Array<ArrayBuffer>;
+  pitch: PitchTap | null;
 };
 
 type Graph = {
@@ -96,6 +103,7 @@ export class MicEngine {
   private voices: [Voice | null, Voice | null] = [null, null];
   private mix: MixSettings | null = null;
   private muted = false;
+  private listening = false;
   /** Opening a mic takes a moment. Changes wait their turn so none overtakes another. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -240,21 +248,57 @@ export class MicEngine {
     source.connect(trim);
     trim.connect(analyser);
     trim.connect(graph.bus);
-    this.voices[slot] = {
+    const voice: Voice = {
       deviceId,
       stream,
       source,
       trim,
       analyser,
       samples: new Float32Array(analyser.fftSize),
+      pitch: null,
     };
+    this.voices[slot] = voice;
     if (this.mix) this.applyMix(this.mix, this.muted);
+    if (this.listening) void this.listen(voice);
+  }
+
+  /** Turns pitch detection on or off for every mic, now and as they connect. */
+  setListening(on: boolean): void {
+    this.listening = on;
+    for (const voice of this.voices) {
+      if (!voice) continue;
+      if (on) void this.listen(voice);
+      else {
+        voice.pitch?.close();
+        voice.pitch = null;
+      }
+    }
+  }
+
+  /** Not awaited by `connect`: the mic works without this, and shouldn't wait for it. */
+  private async listen(voice: Voice): Promise<void> {
+    const ctx = this.graph?.ctx;
+    if (!ctx || voice.pitch) return;
+    try {
+      const tap = await PitchTap.open(ctx, voice.source);
+      // The mic may have gone, or scores been turned off or on again, while this loaded.
+      if (this.listening && this.voices.includes(voice) && !voice.pitch) voice.pitch = tap;
+      else tap.close();
+    } catch (error) {
+      console.warn("Singing scores are off for this mic.", error);
+    }
+  }
+
+  /** The notes a mic has heard since this was last called. */
+  readPitch(slot: MicSlot): PitchFrame[] {
+    return this.voices[slot]?.pitch?.read() ?? [];
   }
 
   private release(slot: MicSlot): void {
     const voice = this.voices[slot];
     if (!voice) return;
     this.voices[slot] = null;
+    voice.pitch?.close();
     voice.source.disconnect();
     voice.trim.disconnect();
     for (const track of voice.stream.getTracks()) track.stop();

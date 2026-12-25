@@ -6,15 +6,17 @@ import { SoundControls } from "../components/SoundControls";
 import { useSetMix } from "../lib/controls";
 import type { Room } from "../lib/room";
 import type { Mics } from "./useMics";
+import type { SingingScores } from "./useSinging";
 
 type MicConsoleProps = {
   code: string;
   room: Room;
   mics: Mics;
+  scores: SingingScores;
 };
 
 /** The host's sound desk: pick the mics, watch their levels, shape the sound. */
-export function MicConsole({ code, room, mics }: MicConsoleProps) {
+export function MicConsole({ code, room, mics, scores }: MicConsoleProps) {
   const setMix = useSetMix(code);
 
   if (!mics.on) {
@@ -75,6 +77,8 @@ export function MicConsole({ code, room, mics }: MicConsoleProps) {
       )}
       {mics.live.some(Boolean) && <Delay ms={mics.latencyMs} />}
 
+      <ScoreSwitch scores={scores} />
+
       <div className="border-dusk border-t-2 pt-6">
         <SoundControls room={room} code={code} />
       </div>
@@ -87,6 +91,32 @@ export function MicConsole({ code, room, mics }: MicConsoleProps) {
         <MicOff aria-hidden="true" size={16} strokeWidth={2.5} />
         Turn off the mics
       </button>
+    </div>
+  );
+}
+
+function ScoreSwitch({ scores: { on, turn } }: { scores: SingingScores }) {
+  return (
+    <div className="border-dusk grid gap-2 border-t-2 pt-6">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        onClick={() => turn(!on)}
+        className="flex h-11 items-center justify-between gap-3 font-extrabold"
+      >
+        Singing scores
+        <span
+          aria-hidden="true"
+          className={`flex h-7 w-12 items-center rounded-full px-1 ${on ? "bg-wipe justify-end" : "bg-dusk justify-start"}`}
+        >
+          <span className={`size-5 rounded-full ${on ? "bg-dusk" : "bg-haze"}`} />
+        </span>
+      </button>
+      <p className="text-haze text-sm">
+        Scores the voice by itself: clean notes, steady notes and range. Apps can't hear YouTube, so
+        it doesn't know the tune.
+      </p>
     </div>
   );
 }

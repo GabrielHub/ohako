@@ -79,6 +79,21 @@ receiver, an audio interface, or the mic jack.
 Your voice is mixed on the host computer and never leaves it. Only the song queue and the
 sound settings go over the network.
 
+## Singing scores
+
+While a mic is on, a line above the queue rises and falls with your voice. When the song ends,
+the handover shows a score from 60 to 100, along with how close your notes were to a true
+pitch, how steadily you held the long ones, and your range.
+
+- YouTube doesn't let apps hear the song, so Ohako can't tell whether you sang the _right_
+  note. It scores your voice by itself.
+- Songs with less than about 8 seconds of singing don't get a score.
+- The mics hear the speakers too. Ohako only counts sound well above the quietest the mic has
+  been lately, so sing close to the mic and keep it away from the speakers.
+- With two mics, each gets its own score.
+- Scores stay on the host screen until the next song starts, and aren't saved. Turn them off
+  with **Singing scores** on the mic desk.
+
 ## On the host screen
 
 | Key   | Does                      |
@@ -145,19 +160,25 @@ song.
 
 ## Working on it
 
-| Command      | Does                                             |
-| ------------ | ------------------------------------------------ |
-| `pnpm dev`   | Runs the backend and the site, reloading on save |
-| `pnpm check` | Checks formatting, lint and types                |
-| `pnpm test`  | Tests the queue and the mic engine               |
-| `pnpm build` | Builds the site into `dist`                      |
+| Command            | Does                                             |
+| ------------------ | ------------------------------------------------ |
+| `pnpm dev`         | Runs the backend and the site, reloading on save |
+| `pnpm check`       | Checks formatting, lint and types                |
+| `pnpm test`        | Tests the queue and the mic engine               |
+| `pnpm build`       | Builds the site into `dist`                      |
+| `pnpm build:pitch` | Tests and rebuilds the pitch detector            |
 
 Built with [Vite+](https://viteplus.dev), React, Tailwind and Convex.
+
+The pitch detector is Rust compiled to WebAssembly. The compiled file, `src/audio/pitch.wasm`,
+is checked in, so you only need Rust to change it. With [Rust](https://rustup.rs) installed,
+run `rustup target add wasm32-unknown-unknown` once, then `pnpm build:pitch` after each edit.
 
 | Folder                                 | Holds                                                 |
 | -------------------------------------- | ----------------------------------------------------- |
 | `convex/`                              | Rooms, the song queue, playback state, YouTube search |
-| `src/audio/`                           | The mic engine: Web Audio reverb, echo and tone       |
+| `src/audio/`                           | The mic engine and singing scores                     |
+| `pitch/`                               | The pitch detector, in Rust                           |
 | `src/stage/`, `src/routes/Stage.tsx`   | The host screen and its mic desk                      |
 | `src/remote/`, `src/routes/Remote.tsx` | The phone remote                                      |
 | `src/components/`                      | Shared pieces: faders, the lyric wipe, the QR code    |
