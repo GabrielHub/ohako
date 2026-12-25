@@ -17,8 +17,11 @@ import {
 } from "../lib/room";
 import { MicConsole } from "../stage/MicConsole";
 import { Handover } from "../stage/Handover";
+import { PitchRibbon } from "../stage/PitchRibbon";
+import { ScoreCard } from "../stage/ScoreCard";
 import { micsWereOn, useMics } from "../stage/useMics";
 import { usePlayer } from "../stage/usePlayer";
+import { useSinging, type Result } from "../stage/useSinging";
 
 /** The host screen: plays the videos, runs the mics, shows who's up. */
 export function Stage() {
@@ -80,6 +83,7 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
   const replaced = claimed && !hosting;
 
   const mics = useMics(code, room, hosting);
+  const scores = useSinging(mics, room, current, hosting);
   const player = usePlayer(code, room, current, hosting);
   const fraction = useSongFraction(room);
   const advance = useMutation(api.playback.advance);
@@ -219,9 +223,9 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
             className={`stage-player ${current ? "" : "invisible"}`}
             style={{ width: "min(100cqw, 100cqh * 16 / 9)" }}
           />
-          {!current && <Invitation code={code} />}
+          {!current && <Invitation code={code} result={scores.result} />}
           {current && handingOver && hosting && (
-            <Handover key={current._id} song={current} onBegin={begin} />
+            <Handover key={current._id} song={current} result={scores.result} onBegin={begin} />
           )}
         </main>
         {consoleOpen && (
@@ -229,12 +233,13 @@ function StageRoom({ code, room, current, upNext }: StageRoomProps) {
             aria-label="Mic desk"
             className="bg-booth border-dusk min-h-0 overflow-y-auto border-l-2"
           >
-            <MicConsole code={code} room={room} mics={mics} />
+            <MicConsole code={code} room={room} mics={mics} scores={scores} />
           </aside>
         )}
       </div>
 
       <footer>
+        {scores.live && <PitchRibbon singing={scores.singing} live={mics.live} />}
         {player.trouble?.kind === "blocked" && (
           <Notice action="Start the video" onAction={player.unblock}>
             The browser is holding the video until you click.
@@ -458,13 +463,23 @@ function IconButton({ label, pressed, disabled, onClick, children }: IconButtonP
   );
 }
 
-/** What the screen shows between songs: how to join, as big as the room needs. */
-function Invitation({ code }: { code: string }) {
+/**
+ * What the screen shows between songs: how to join, as big as the room needs. After the last
+ * song in the queue it makes room for that singer's score.
+ */
+function Invitation({ code, result }: { code: string; result: Result | null }) {
   return (
     <div className="bg-booth absolute inset-0 grid place-items-center overflow-hidden p-[4cqw]">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[5cqw]">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-[5cqw] gap-y-[4cqh]">
+        {result && (
+          <div className="col-span-2">
+            <ScoreCard result={result} />
+          </div>
+        )}
         <div>
-          <h1 className="text-[clamp(1.6rem,min(6.2cqw,12cqh),6.5rem)] whitespace-nowrap">
+          <h1
+            className={`whitespace-nowrap ${result ? "text-[clamp(1.4rem,min(4.6cqw,8cqh),5rem)]" : "text-[clamp(1.6rem,min(6.2cqw,12cqh),6.5rem)]"}`}
+          >
             <span className="block">
               <Wipe once duration={1.4} text="Pick a song" />
             </span>
@@ -476,7 +491,9 @@ function Invitation({ code }: { code: string }) {
             Scan the code, or open <span className="font-extrabold text-white">{joinHost()}</span>{" "}
             and enter
           </p>
-          <p className="font-display text-wipe text-[clamp(2.4rem,min(9cqw,17cqh),9.5rem)] leading-[1.05] tracking-[0.1em]">
+          <p
+            className={`font-display text-wipe leading-[1.05] tracking-[0.1em] ${result ? "text-[clamp(2rem,min(6.5cqw,12cqh),7rem)]" : "text-[clamp(2.4rem,min(9cqw,17cqh),9.5rem)]"}`}
+          >
             {code}
           </p>
           <a
@@ -491,7 +508,7 @@ function Invitation({ code }: { code: string }) {
         <QrCode
           value={joinUrl(code)}
           label={`QR code to join room ${code}`}
-          className="w-[min(28cqw,52cqh)] rounded-[1.25rem]"
+          className={`rounded-[1.25rem] ${result ? "w-[min(24cqw,42cqh)]" : "w-[min(28cqw,52cqh)]"}`}
         />
       </div>
     </div>

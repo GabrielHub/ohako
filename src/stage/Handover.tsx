@@ -1,16 +1,19 @@
 import { useEffect, useState } from "react";
 import { Wipe } from "../components/Wipe";
 import type { Song } from "../lib/room";
+import { ScoreCard } from "./ScoreCard";
+import type { Result } from "./useSinging";
 
 const SECONDS = 10;
 
-type HandoverProps = { song: Song; onBegin: () => void };
+type HandoverProps = { song: Song; result: Result | null; onBegin: () => void };
 
 /**
  * Between songs: calls the next singer up while the mic changes hands. The lettering fills
- * as the time runs out, like the count-in before a lyric, and then the video starts.
+ * as the time runs out, like the count-in before a lyric, and then the video starts. If the
+ * last singer got a score, it's shown above.
  */
-export function Handover({ song, onBegin }: HandoverProps) {
+export function Handover({ song, result, onBegin }: HandoverProps) {
   const [left, setLeft] = useState(SECONDS);
   useEffect(() => {
     if (left === 0) {
@@ -22,16 +25,21 @@ export function Handover({ song, onBegin }: HandoverProps) {
   }, [left, onBegin]);
 
   // Names run from two letters to twenty-four, so the size follows the length.
-  const fit = `min(11cqw, 20cqh, ${Math.round(112 / Math.max(1, song.singer.length + 1))}cqw)`;
+  const fit = `min(11cqw, ${result ? 14 : 20}cqh, ${Math.round(112 / Math.max(1, song.singer.length + 1))}cqw)`;
 
   return (
     <div className="bg-booth absolute inset-0 grid place-items-center overflow-hidden p-[4cqw] text-center">
       <div className="max-w-full min-w-0">
+        {result && (
+          <div className="mb-[4cqh]">
+            <ScoreCard result={result} />
+          </div>
+        )}
         <h1>
           <span className="block" style={{ fontSize: fit }}>
             <Wipe once duration={SECONDS / 2} text={`${song.singer},`} truncate />
           </span>
-          <span className="block text-[min(8cqw,15cqh)]">
+          <span className={`block ${result ? "text-[min(6cqw,10cqh)]" : "text-[min(8cqw,15cqh)]"}`}>
             <Wipe once delay={SECONDS / 2} duration={SECONDS / 2} text="you're up" />
           </span>
         </h1>
